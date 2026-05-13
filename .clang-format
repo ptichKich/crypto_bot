@@ -1,0 +1,65 @@
+---
+Language: Cpp
+BasedOnStyle: Google
+
+# Отступы
+IndentWidth: 4
+ContinuationIndentWidth: 4
+TabWidth: 4
+UseTab: Never
+AccessModifierOffset: -4
+
+# Длина строки
+ColumnLimit: 120
+
+# Скобки: if (...) {, class Foo {
+BreakBeforeBraces: Attach
+
+# Указатели и ссылки: Type* ptr, Type& ref
+DerivePointerAlignment: false
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+# Не схлопывать важные конструкции в одну строку
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortCaseLabelsOnASingleLine: false
+
+# Аргументы и параметры — читаемее при переносах
+BinPackArguments: false
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: true
+
+# Конструкторы и списки инициализации
+BreakConstructorInitializers: BeforeComma
+ConstructorInitializerIndentWidth: 4
+
+# Лямбды и requires/coroutines будут выглядеть аккуратнее
+LambdaBodyIndentation: Signature
+
+# switch/case
+IndentCaseLabels: false
+IndentCaseBlocks: false
+
+# include'ы не трогаем агрессивно
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+
+# Пробелы и пустые строки
+SpaceBeforeParens: ControlStatements
+SpacesInParentheses: false
+SpacesInSquareBrackets: false
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+
+# Комментарии
+ReflowComments: true
+
+# Namespace без лишнего отступа
+NamespaceIndentation: None
+
+# Шаблоны
+AlwaysBreakTemplateDeclarations: Yes
