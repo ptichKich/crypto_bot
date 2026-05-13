@@ -1,0 +1,11 @@
+#Build folders
+cmake-build-*/
+build/
+out/
+
+# Binaries
+*.o
+*.a
+*.so
+*.exe
+crypto_bot
