@@ -3,6 +3,9 @@ cmake-build-*/
 build/
 out/
 
+#clion files
+.idea
+
 # Binaries
 *.o
 *.a
