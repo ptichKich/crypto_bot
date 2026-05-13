@@ -1,0 +1,137 @@
+//
+// Created by morgo on 12.05.2026.
+//
+
+#include "ServiceCoroutines.hpp"
+#include "AlertEngine.hpp"
+#include "BinanceParser.hpp"
+#include "BookSnapshot.hpp"
+#include "TelegramNotifier.hpp"
+#include "WebSocketClient.hpp"
+
+#include <iostream>
+
+#include "NotificationQueue.hpp"
+
+asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
+                                                         bool& stop_requested,
+                                                         std::shared_ptr<WebSocketClient>& current_client,
+                                                         NotificationQueue& notifications) {
+    const std::string host = "stream.binance.com";
+    const std::string port = "9443";
+    const std::string target = "/ws/btcusdt@depth5@100ms";
+
+    AlertEngine alert_engine;
+    alert_engine.add_rule(AlertRule{.name = "BTC above 81600", .type = AlertType::PriceAbove, .threshold = 81600.0});
+
+    alert_engine.add_rule(AlertRule{.name = "BTC below 81500", .type = AlertType::PriceBelow, .threshold = 81500.0});
+
+    alert_engine.add_rule(
+        AlertRule{.name = "BTC spread above 1 USDT", .type = AlertType::SpreadAbove, .threshold = 1.0});
+
+    constexpr auto reconnect_delay = std::chrono::seconds{3};
+
+    while (!stop_requested) {
+        bool should_close = false;
+
+        try {
+            std::cout << "connecting...\n";
+
+            current_client = std::make_shared<WebSocketClient>(io, host, port, target);
+
+            co_await current_client->connect();
+
+            while (!stop_requested) {
+                const auto message = co_await current_client->read_message();
+
+                try {
+                    const auto snapshot = BinanceParser::parse_partial_book_depth(message);
+
+                    if (snapshot.bids.empty() || snapshot.asks.empty()) {
+                        std::cerr << "empty book snapshot\n";
+                        continue;
+                    }
+
+                    TopOfBook top_of_book = make_top_of_book(snapshot);
+                    auto alerts = alert_engine.evaluate(top_of_book);
+                    for (const auto& alert : alerts) {
+                        std::cout << alert.message << '\n';
+                        notifications.push(alert.message);
+                    }
+
+                    std::cout << "update=" << snapshot.last_update_id << " | bid=" << top_of_book.bid.price << " x "
+                              << top_of_book.bid.quantity << " | ask=" << top_of_book.ask.price << " x "
+                              << top_of_book.ask.quantity << " | spread=" << top_of_book.spread
+                              << " | mid=" << top_of_book.mid << '\n';
+
+                } catch (const std::exception& e) {
+                    std::cerr << "parse error: " << e.what() << '\n';
+                    std::cerr << "raw message: " << message << '\n';
+                }
+            }
+
+            should_close = true;
+
+        } catch (const std::exception& e) {
+            if (stop_requested) {
+                std::cerr << "shutdown requested, stopping read loop: " << e.what() << '\n';
+                should_close = true;
+            } else {
+                std::cerr << "connection error: " << e.what() << '\n';
+            }
+        }
+
+        if (current_client && should_close) {
+            try {
+                co_await current_client->close();
+            } catch (const std::exception& e) {
+                std::cerr << "close error: " << e.what() << '\n';
+            }
+        }
+
+        current_client.reset();
+
+        if (stop_requested) {
+            break;
+        }
+
+        std::cerr << "reconnect in " << reconnect_delay.count() << " seconds...\n";
+
+        co_await sleep_for(reconnect_delay);
+    }
+    notifications.close();
+    std::cout << "market data stopped\n";
+}
+
+asio::awaitable<void> ServiceCoroutines::sleep_for(std::chrono::seconds delay) {
+    auto executor = co_await asio::this_coro::executor;
+
+    asio::steady_timer timer{executor};
+    timer.expires_after(delay);
+
+    co_await timer.async_wait(asio::use_awaitable);
+}
+
+asio::awaitable<void> ServiceCoroutines::run_telegram_sender(asio::io_context& io,
+                                                             NotificationQueue& notifications,
+                                                             std::string telegram_token,
+                                                             std::string telegram_chat_id) {
+    TelegramNotifier notifier{io, std::move(telegram_token), std::move(telegram_chat_id)};
+
+    for (;;) {
+        auto message = co_await notifications.pop();
+
+        if (!message.has_value()) {
+            break;
+        }
+
+        try {
+            co_await notifier.send_message(*message);
+            std::cout << "notification message sent\n";
+        } catch (const std::exception& e) {
+            std::cerr << "telegram send error: " << e.what() << '\n';
+        }
+    }
+
+    std::cout << "telegram sender stopped\n";
+}
