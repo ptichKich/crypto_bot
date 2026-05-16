@@ -70,15 +70,47 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
                                                          NotificationQueue& notifications) {
     const std::string host = "stream.binance.com";
     const std::string port = "9443";
-    const std::string target = "/ws/btcusdt@depth5@100ms";
+    const std::string target = "/ws";
 
-    AlertEngine alert_engine;
-    alert_engine.add_rule(AlertRule{.name = "BTC above 81600", .type = AlertType::PriceAbove, .threshold = 81600.0});
+    // Создаём отдельные AlertEngine для каждого символа
+    std::unordered_map<std::string, AlertEngine> alert_engines;
 
-    alert_engine.add_rule(AlertRule{.name = "BTC below 81500", .type = AlertType::PriceBelow, .threshold = 81500.0});
+    // Добавляем алерты для BTC
+    alert_engines["btcusdt"].add_rule(AlertRule{
+        .name = "BTC above 81600",
+        .type = AlertType::PriceAbove,
+        .threshold = 81600.0,
+        .symbol = "btcusdt"
+    });
+    alert_engines["btcusdt"].add_rule(AlertRule{
+        .name = "BTC below 81500",
+        .type = AlertType::PriceBelow,
+        .threshold = 81500.0,
+        .symbol = "btcusdt"
+    });
+    alert_engines["btcusdt"].add_rule(AlertRule{
+        .name = "BTC spread above 1 USDT",
+        .type = AlertType::SpreadAbove,
+        .threshold = 1.0,
+        .symbol = "btcusdt"
+    });
 
-    alert_engine.add_rule(
-        AlertRule{.name = "BTC spread above 1 USDT", .type = AlertType::SpreadAbove, .threshold = 1.0});
+    // Добавляем алерты для ETH
+    alert_engines["ethusdt"].add_rule(AlertRule{
+        .name = "ETH volume above 100",
+        .type = AlertType::VolumeAbove,
+        .threshold = 100.0,
+        .symbol = "ethusdt"
+    });
+
+    // Добавляем алерты для SOL
+    alert_engines["solusdt"].add_rule(AlertRule{
+        .name = "SOL price change > 2%",
+        .type = AlertType::PriceChangePercentAbove,
+        .threshold = 2.0,
+        .previous_price = 100.0, // Начальная цена (можно обновлять)
+        .symbol = "solusdt"
+    });
 
     constexpr auto reconnect_delay = std::chrono::seconds{3};
 
@@ -99,7 +131,8 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
                 make_subscribe_request(
                     {
                         "ethusdt@depth5@100ms",
-                        "solusdt@depth5@100ms"
+                        "solusdt@depth5@100ms",
+                        "btcusdt@depth5@100ms",
                     },
                     2
                     )
@@ -112,11 +145,14 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
 
             std::cout << "dynamic subscriptions configured\n";
 
+            std::cout << "subscribed to all streams\n";
+
             while (!stop_requested) {
                 const auto message = co_await current_client->read_message();
 
                 try {
                     const auto event = BinanceParser::parse_combined_partial_book_depth(message);
+                    const auto& symbol = event.symbol;
 
                     const auto& snapshot = event.snapshot;
 
@@ -126,14 +162,17 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
                     }
 
                     TopOfBook top_of_book = make_top_of_book(snapshot);
-                    // auto alerts = alert_engine.evaluate(top_of_book);
-                    // for (const auto& alert : alerts) {
-                    //     std::cout << alert.message << '\n';
-                    //     notifications.push(alert.message);
-                    // }
+
+                    // Проверяем алерты для текущего символа
+                    auto alerts = alert_engines[symbol].evaluate(top_of_book, symbol);
+
+                    for (const auto& alert : alerts) {
+                        std::cout << alert.message << '\n';
+                        notifications.push(alert.message);
+                    }
 
                     std::cout
-                        << "[" << event.symbol << "] "
+                        << "[" << symbol << "] "
                         << "update=" << snapshot.last_update_id
                         << " | bid=" << top_of_book.bid.price
                         << " x " << top_of_book.bid.quantity
@@ -176,9 +215,11 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
 
         co_await sleep_for(reconnect_delay);
     }
+
     notifications.close();
     std::cout << "market data stopped\n";
 }
+
 
 asio::awaitable<void> ServiceCoroutines::sleep_for(std::chrono::seconds delay) {
     auto executor = co_await asio::this_coro::executor;

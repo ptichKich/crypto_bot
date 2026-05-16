@@ -75,7 +75,9 @@ int main() {
         const auto chat_id = get_env_or_throw("TELEGRAM_CHAT_ID");
 
         asio::co_spawn(
-            io, ServiceCoroutines::run_telegram_sender(io, notifications, token, chat_id), [](std::exception_ptr ep) {
+            io,
+            ServiceCoroutines::run_telegram_sender(io, notifications, token, chat_id),
+            [](std::exception_ptr ep) {
                 if (!ep) {
                     return;
                 }
@@ -87,7 +89,6 @@ int main() {
                 }
             });
         io.run();
-
     } catch (const std::exception& e) {
         std::cerr << "main error: " << e.what() << '\n';
     }
