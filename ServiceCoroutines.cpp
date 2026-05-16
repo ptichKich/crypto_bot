@@ -8,10 +8,61 @@
 #include "BookSnapshot.hpp"
 #include "TelegramNotifier.hpp"
 #include "WebSocketClient.hpp"
+#include "NotificationQueue.hpp"
 
+#include <nlohmann/json.hpp>
+#include <vector>
 #include <iostream>
 
-#include "NotificationQueue.hpp"
+namespace {
+std::string make_set_combined_request(std::int64_t id) {
+    nlohmann::json request{
+        {"method", "SET_PROPERTY"},
+        {"params", nlohmann::json::array({"combined", true})},
+        {"id", id}
+    };
+
+    return request.dump();
+}
+
+std::string make_subscribe_request(std::vector<std::string> streams, std::int64_t id) {
+    nlohmann::json request{
+        {"method", "SUBSCRIBE"},
+        {"params", std::move(streams)},
+        {"id", id}
+    };
+
+    return request.dump();
+}
+
+asio::awaitable<void> wait_for_success_response(WebSocketClient& client, std::int64_t expected_id) {
+    for (;;) {
+        const auto message = co_await client.read_message();
+
+        const auto j = nlohmann::json::parse(message);
+
+        if (!j.is_object() || !j.contains("id")) {
+            std::cout << "setup ignored message: " << message << '\n';
+            continue;
+        }
+
+        const auto id = j.at("id").get<std::int64_t>();
+
+        if (id != expected_id) {
+            std::cout << "setup ignored response with id=" << id << '\n';
+            continue;
+        }
+
+        if (j.contains("result") && j.at("result").is_null()) {
+            co_return;
+        }
+
+        throw std::runtime_error(
+            "Binance control request failed: " + message
+            );
+    }
+}
+}
 
 asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
                                                          bool& stop_requested,
@@ -40,12 +91,34 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
             current_client = std::make_shared<WebSocketClient>(io, host, port, target);
 
             co_await current_client->connect();
+            co_await current_client->write_message(make_set_combined_request(1));
+
+            co_await wait_for_success_response(*current_client, 1);
+
+            co_await current_client->write_message(
+                make_subscribe_request(
+                    {
+                        "ethusdt@depth5@100ms",
+                        "solusdt@depth5@100ms"
+                    },
+                    2
+                    )
+                );
+
+            co_await wait_for_success_response(
+                *current_client,
+                2
+                );
+
+            std::cout << "dynamic subscriptions configured\n";
 
             while (!stop_requested) {
                 const auto message = co_await current_client->read_message();
 
                 try {
-                    const auto snapshot = BinanceParser::parse_partial_book_depth(message);
+                    const auto event = BinanceParser::parse_combined_partial_book_depth(message);
+
+                    const auto& snapshot = event.snapshot;
 
                     if (snapshot.bids.empty() || snapshot.asks.empty()) {
                         std::cerr << "empty book snapshot\n";
@@ -53,17 +126,22 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
                     }
 
                     TopOfBook top_of_book = make_top_of_book(snapshot);
-                    auto alerts = alert_engine.evaluate(top_of_book);
-                    for (const auto& alert : alerts) {
-                        std::cout << alert.message << '\n';
-                        notifications.push(alert.message);
-                    }
+                    // auto alerts = alert_engine.evaluate(top_of_book);
+                    // for (const auto& alert : alerts) {
+                    //     std::cout << alert.message << '\n';
+                    //     notifications.push(alert.message);
+                    // }
 
-                    std::cout << "update=" << snapshot.last_update_id << " | bid=" << top_of_book.bid.price << " x "
-                              << top_of_book.bid.quantity << " | ask=" << top_of_book.ask.price << " x "
-                              << top_of_book.ask.quantity << " | spread=" << top_of_book.spread
-                              << " | mid=" << top_of_book.mid << '\n';
-
+                    std::cout
+                        << "[" << event.symbol << "] "
+                        << "update=" << snapshot.last_update_id
+                        << " | bid=" << top_of_book.bid.price
+                        << " x " << top_of_book.bid.quantity
+                        << " | ask=" << top_of_book.ask.price
+                        << " x " << top_of_book.ask.quantity
+                        << " | spread=" << top_of_book.spread
+                        << " | mid=" << top_of_book.mid
+                        << '\n';
                 } catch (const std::exception& e) {
                     std::cerr << "parse error: " << e.what() << '\n';
                     std::cerr << "raw message: " << message << '\n';
@@ -71,7 +149,6 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(asio::io_context& io,
             }
 
             should_close = true;
-
         } catch (const std::exception& e) {
             if (stop_requested) {
                 std::cerr << "shutdown requested, stopping read loop: " << e.what() << '\n';

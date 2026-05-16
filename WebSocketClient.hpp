@@ -43,7 +43,7 @@ public:
 
     asio::awaitable<void> connect();
     asio::awaitable<std::string> read_message();
-
+    asio::awaitable<void> write_message(std::string message);
     asio::awaitable<void> close();
     void cancel();
 

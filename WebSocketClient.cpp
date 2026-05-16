@@ -81,6 +81,12 @@ asio::awaitable<std::string> WebSocketClient::read_message() {
     co_return message;
 }
 
+asio::awaitable<void> WebSocketClient::write_message(std::string message) {
+    ws.text(true);
+
+    co_await ws.async_write(asio::buffer(message), asio::use_awaitable);
+}
+
 asio::awaitable<void> WebSocketClient::close() {
     if (!connected) {
         co_return;

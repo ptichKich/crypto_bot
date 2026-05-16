@@ -27,6 +27,7 @@ add_executable(crypto_bot
         TelegramNotifier.cpp
         ServiceCoroutines.cpp
         BookSnapshot.cpp
+        MarketDataEvent.hpp
 )
 
 target_compile_features(crypto_bot PRIVATE cxx_std_20)
