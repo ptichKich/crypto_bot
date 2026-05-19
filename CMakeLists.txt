@@ -28,6 +28,12 @@ add_executable(crypto_bot
         ServiceCoroutines.cpp
         BookSnapshot.cpp
         MarketDataEvent.hpp
+        TradingTypes.hpp
+        TradeRuleEngine.hpp
+        TradeRuleEngine.cpp
+        TradeQueue.hpp
+        BinanceSpotRestClient.hpp
+        BinanceSpotRestClient.cpp
 )
 
 target_compile_features(crypto_bot PRIVATE cxx_std_20)
