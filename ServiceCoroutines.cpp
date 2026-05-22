@@ -14,6 +14,14 @@
 #include "TradeRuleEngine.hpp"
 #include "TradingTypes.hpp"
 #include "WebSocketClient.hpp"
+#include "TelegramUpdatesClient.hpp"
+#include "TelegramTradingCommandParser.hpp"
+#include "TradeRuleEngine.hpp"
+#include "TradingTypes.hpp"
+
+#include <optional>
+#include <sstream>
+#include <unordered_set>
 
 #include <iostream>
 #include <sstream>
@@ -114,6 +122,7 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(
     bool& stop_requested,
     std::shared_ptr<WebSocketClient>& current_client,
     NotificationQueue& notifications,
+    TradeRuleEngine& trade_rules,
     TradeQueue& trades
 ) {
     const std::string host = "stream.binance.com";
@@ -123,66 +132,65 @@ asio::awaitable<void> ServiceCoroutines::run_market_data(
     // Текущие алерты оставлены как были. Их можно потом убрать или вынести в конфиг.
     std::unordered_map<std::string, AlertEngine> alert_engines;
 
-    alert_engines["btcusdt"].add_rule(AlertRule{
-        .name = "BTC above 81600",
-        .type = AlertType::PriceAbove,
-        .threshold = 81600.0,
-        .symbol = "btcusdt"
-    });
-    alert_engines["btcusdt"].add_rule(AlertRule{
-        .name = "BTC below 81500",
-        .type = AlertType::PriceBelow,
-        .threshold = 81500.0,
-        .symbol = "btcusdt"
-    });
-    alert_engines["btcusdt"].add_rule(AlertRule{
-        .name = "BTC spread above 1 USDT",
-        .type = AlertType::SpreadAbove,
-        .threshold = 1.0,
-        .symbol = "btcusdt"
-    });
-
-    alert_engines["ethusdt"].add_rule(AlertRule{
-        .name = "ETH volume above 100",
-        .type = AlertType::VolumeAbove,
-        .threshold = 100.0,
-        .symbol = "ethusdt"
-    });
-
-    alert_engines["solusdt"].add_rule(AlertRule{
-        .name = "SOL price change > 2%",
-        .type = AlertType::PriceChangePercentAbove,
-        .threshold = 2.0,
-        .previous_price = 100.0,
-        .symbol = "solusdt"
-    });
+    // alert_engines["btcusdt"].add_rule(AlertRule{
+    //     .name = "BTC above 81600",
+    //     .type = AlertType::PriceAbove,
+    //     .threshold = 81600.0,
+    //     .symbol = "btcusdt"
+    // });
+    // alert_engines["btcusdt"].add_rule(AlertRule{
+    //     .name = "BTC below 81500",
+    //     .type = AlertType::PriceBelow,
+    //     .threshold = 81500.0,
+    //     .symbol = "btcusdt"
+    // });
+    // alert_engines["btcusdt"].add_rule(AlertRule{
+    //     .name = "BTC spread above 1 USDT",
+    //     .type = AlertType::SpreadAbove,
+    //     .threshold = 1.0,
+    //     .symbol = "btcusdt"
+    // });
+    //
+    // alert_engines["ethusdt"].add_rule(AlertRule{
+    //     .name = "ETH volume above 100",
+    //     .type = AlertType::VolumeAbove,
+    //     .threshold = 100.0,
+    //     .symbol = "ethusdt"
+    // });
+    //
+    // alert_engines["solusdt"].add_rule(AlertRule{
+    //     .name = "SOL price change > 2%",
+    //     .type = AlertType::PriceChangePercentAbove,
+    //     .threshold = 2.0,
+    //     .previous_price = 100.0,
+    //     .symbol = "solusdt"
+    // });
 
     // Торговые правила. По умолчанию они выключены, чтобы бот не отправил ордер случайно.
     // Включи нужное правило, выставив .enabled = true, и сначала запусти в BINANCE_TRADING_MODE=validate.
-    TradeRuleEngine trade_rules;
-    trade_rules.add_rule(TradeRule{
-        .name = "Sell 0.0002 BTC above 82000",
-        .symbol = "btcusdt",
-        .side = TradeSide::Sell,
-        .trigger = TradeTrigger::PriceAbove,
-        .trigger_price = 77000.0,
-        .amount_kind = TradeAmountKind::BaseQuantity,
-        .amount = "0.0002",
-        .enabled = true,
-        .one_shot = true,
-    });
-
-    trade_rules.add_rule(TradeRule{
-        .name = "Buy BTC for 25 USDT below 80000",
-        .symbol = "btcusdt",
-        .side = TradeSide::Buy,
-        .trigger = TradeTrigger::PriceBelow,
-        .trigger_price = 80000.0,
-        .amount_kind = TradeAmountKind::QuoteOrderQty,
-        .amount = "25",
-        .enabled = true,
-        .one_shot = true,
-    });
+    // trade_rules.add_rule(TradeRule{
+    //     .name = "Sell 0.0002 BTC above 82000",
+    //     .symbol = "btcusdt",
+    //     .side = TradeSide::Sell,
+    //     .trigger = TradeTrigger::PriceAbove,
+    //     .trigger_price = 82000.0,
+    //     .amount_kind = TradeAmountKind::BaseQuantity,
+    //     .amount = "0.0002",
+    //     .enabled = true,
+    //     .one_shot = true,
+    // });
+    //
+    // trade_rules.add_rule(TradeRule{
+    //     .name = "Buy BTC for 25 USDT below 80000",
+    //     .symbol = "btcusdt",
+    //     .side = TradeSide::Buy,
+    //     .trigger = TradeTrigger::PriceBelow,
+    //     .trigger_price = 80000.0,
+    //     .amount_kind = TradeAmountKind::QuoteOrderQty,
+    //     .amount = "25",
+    //     .enabled = true,
+    //     .one_shot = true,
+    // });
 
     constexpr auto reconnect_delay = std::chrono::seconds{3};
 
@@ -308,6 +316,7 @@ asio::awaitable<void> ServiceCoroutines::run_telegram_sender(
     std::string telegram_chat_id
 ) {
     TelegramNotifier notifier{io, std::move(telegram_token), std::move(telegram_chat_id)};
+    co_await notifier.send_message("bot engine started\n");
 
     for (;;) {
         auto message = co_await notifications.pop();
@@ -324,6 +333,7 @@ asio::awaitable<void> ServiceCoroutines::run_telegram_sender(
         }
     }
 
+    co_await notifier.send_message("bot engine stopped\n");
     std::cout << "telegram sender stopped\n";
 }
 
@@ -368,4 +378,215 @@ asio::awaitable<void> ServiceCoroutines::run_trade_executor(
     }
 
     std::cout << "trade executor stopped\n";
+}
+
+asio::awaitable<void> ServiceCoroutines::run_telegram_command_receiver(
+    asio::io_context& io,
+    bool& stop_requested,
+    TradeRuleEngine& trade_rules,
+    NotificationQueue& notifications,
+    std::string telegram_token,
+    std::string allowed_chat_id
+) {
+    TelegramUpdatesClient updates{
+        io,
+        std::move(telegram_token)
+    };
+
+    std::optional<std::int64_t> offset;
+
+    // На старте пропускаем старый backlog.
+    // offset=-1 берёт обновления с конца очереди и забывает предыдущие.
+    {
+        const auto pending =
+            co_await updates.get_updates(-1, 0);
+
+        if (!pending.empty()) {
+            offset = pending.back().update_id + 1;
+        }
+    }
+
+    const std::unordered_set<std::string> supported_symbols{
+        "btcusdt",
+        "ethusdt",
+        "solusdt"
+    };
+
+    while (!stop_requested) {
+        std::vector<TelegramIncomingMessage> messages;
+
+        bool get_updates_failed = false;
+
+        try {
+            messages = co_await updates.get_updates(offset, 25);
+        } catch (const std::exception& e) {
+            std::cerr
+                << "telegram getUpdates error: "
+                << e.what()
+                << '\n';
+
+            get_updates_failed = true;
+        }
+
+        if (get_updates_failed) {
+            co_await sleep_for(std::chrono::seconds{3});
+            continue;
+        }
+
+        for (const auto& message : messages) {
+            offset = message.update_id + 1;
+
+            if (message.chat_id != allowed_chat_id) {
+                std::cerr
+                    << "ignored telegram command from chat_id="
+                    << message.chat_id
+                    << '\n';
+                continue;
+            }
+
+            const auto command =
+                TelegramTradingCommandParser::parse(message.text);
+
+            switch (command.type) {
+            case TelegramTradingCommandType::BuyBelow: {
+                if (!supported_symbols.contains(command.symbol)) {
+                    notifications.push(
+                        "symbol is not subscribed: " + command.symbol
+                    );
+                    break;
+                }
+
+                const auto id = trade_rules.add_rule(TradeRule{
+                    .name =
+                        "Telegram BUY " + command.symbol +
+                        " below " + std::to_string(command.trigger_price),
+                    .symbol = command.symbol,
+                    .side = TradeSide::Buy,
+                    .trigger = TradeTrigger::PriceBelow,
+                    .trigger_price = command.trigger_price,
+                    .amount_kind = TradeAmountKind::QuoteOrderQty,
+                    .amount = command.amount,
+                    .enabled = true,
+                    .one_shot = true
+                });
+
+                notifications.push(
+                    "trade rule #" + std::to_string(id) +
+                    " added: BUY " + command.symbol +
+                    " below " + std::to_string(command.trigger_price) +
+                    " for " + command.amount + " USDT"
+                );
+
+                break;
+            }
+
+            case TelegramTradingCommandType::SellAbove: {
+                if (!supported_symbols.contains(command.symbol)) {
+                    notifications.push(
+                        "symbol is not subscribed: " + command.symbol
+                    );
+                    break;
+                }
+
+                const auto id = trade_rules.add_rule(TradeRule{
+                    .name =
+                        "Telegram SELL " + command.symbol +
+                        " above " + std::to_string(command.trigger_price),
+                    .symbol = command.symbol,
+                    .side = TradeSide::Sell,
+                    .trigger = TradeTrigger::PriceAbove,
+                    .trigger_price = command.trigger_price,
+                    .amount_kind = TradeAmountKind::BaseQuantity,
+                    .amount = command.amount,
+                    .enabled = true,
+                    .one_shot = true
+                });
+
+                notifications.push(
+                    "trade rule #" + std::to_string(id) +
+                    " added: SELL " + command.amount + " " +
+                    command.symbol +
+                    " above " + std::to_string(command.trigger_price)
+                );
+
+                break;
+            }
+
+            case TelegramTradingCommandType::Rules: {
+                const auto rules = trade_rules.list_rules();
+
+                if (rules.empty()) {
+                    notifications.push("no active trade rules");
+                    break;
+                }
+
+                std::ostringstream out;
+                out << "active trade rules:\n";
+
+                for (const auto& rule : rules) {
+                    out
+                        << "#" << rule.id
+                        << " | " << rule.symbol
+                        << " | "
+                        << (rule.side == TradeSide::Buy ? "BUY" : "SELL")
+                        << " | "
+                        << (rule.trigger == TradeTrigger::PriceBelow
+                                ? "below "
+                                : "above ")
+                        << rule.trigger_price
+                        << " | amount=" << rule.amount
+                        << '\n';
+                }
+
+                notifications.push(out.str());
+                break;
+            }
+
+            case TelegramTradingCommandType::CancelRule: {
+                const bool removed =
+                    trade_rules.remove_rule(command.rule_id);
+
+                notifications.push(
+                    removed
+                        ? "trade rule #" +
+                              std::to_string(command.rule_id) +
+                              " removed"
+                        : "trade rule #" +
+                              std::to_string(command.rule_id) +
+                              " not found"
+                );
+
+                break;
+            }
+
+            case TelegramTradingCommandType::CancelAllRules: {
+                const bool removed = trade_rules.remove_all_rules();
+                notifications.push(
+                    removed ? "all trade rules removed" : "no active trade rules"
+                );
+                break;
+            }
+
+            case TelegramTradingCommandType::Help:
+                notifications.push(
+                    "commands:\n"
+                    "/buy_below <symbol> <price> <usdt_amount>\n"
+                    "/sell_above <symbol> <price> <base_quantity>\n"
+                    "/rules\n"
+                    "/cancel_rule <id>\n"
+                    "/cancel_all_rules\n"
+                    "/help"
+                );
+                break;
+
+            case TelegramTradingCommandType::Invalid:
+                notifications.push(
+                    "invalid command: " + command.error
+                );
+                break;
+            }
+        }
+    }
+
+    std::cout << "telegram command receiver stopped\n";
 }

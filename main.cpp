@@ -13,6 +13,7 @@
 #include "NotificationQueue.hpp"
 #include "ServiceCoroutines.hpp"
 #include "TradeQueue.hpp"
+#include "TradeRuleEngine.hpp"
 #include "TradingTypes.hpp"
 #include "WebSocketClient.hpp"
 
@@ -46,6 +47,7 @@ int main() {
         std::shared_ptr<WebSocketClient> current_client;
         NotificationQueue notifications{io};
         TradeQueue trades{io};
+        TradeRuleEngine trade_rules;
 
         const auto telegram_token = get_env_or_throw("TELEGRAM_BOT_TOKEN");
         const auto telegram_chat_id = get_env_or_throw("TELEGRAM_CHAT_ID");
@@ -85,7 +87,7 @@ int main() {
 
         asio::co_spawn(
             io,
-            ServiceCoroutines::run_market_data(io, stop_requested, current_client, notifications, trades),
+            ServiceCoroutines::run_market_data(io, stop_requested, current_client, notifications, trade_rules, trades),
             [&](std::exception_ptr ep) {
                 if (!ep) {
                     return;
@@ -100,7 +102,7 @@ int main() {
                 notifications.close();
                 trades.close();
             }
-        );
+            );
 
         asio::co_spawn(
             io,
@@ -116,7 +118,7 @@ int main() {
                     std::cerr << "fatal telegram sender coroutine error: " << e.what() << '\n';
                 }
             }
-        );
+            );
 
         asio::co_spawn(
             io,
@@ -127,7 +129,7 @@ int main() {
                 binance_api_key,
                 binance_private_key_path,
                 trading_mode_text
-            ),
+                ),
             [](std::exception_ptr ep) {
                 if (!ep) {
                     return;
@@ -139,7 +141,29 @@ int main() {
                     std::cerr << "fatal trade executor coroutine error: " << e.what() << '\n';
                 }
             }
-        );
+            );
+
+        asio::co_spawn(
+            io,
+            ServiceCoroutines::run_telegram_command_receiver(
+                io,
+                stop_requested,
+                trade_rules,
+                notifications,
+                telegram_token,
+                telegram_chat_id
+                ),
+            [](std::exception_ptr ep) {
+                if (!ep) {
+                    return;
+                }
+
+                try {
+                    std::rethrow_exception(ep);
+                } catch (const std::exception& e) {
+                    std::cerr << "fatal telegram command reciever coroutine error: " << e.what() << '\n';
+                }
+            });
 
         io.run();
     } catch (const std::exception& e) {

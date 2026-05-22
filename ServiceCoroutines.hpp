@@ -19,6 +19,7 @@ namespace asio = boost::asio;
 class WebSocketClient;
 class NotificationQueue;
 class TradeQueue;
+class TradeRuleEngine;
 
 class ServiceCoroutines {
 public:
@@ -27,6 +28,7 @@ public:
         bool& stop_requested,
         std::shared_ptr<WebSocketClient>& current_client,
         NotificationQueue& notifications,
+        TradeRuleEngine& trade_rule_engine,
         TradeQueue& trades
     );
 
@@ -47,4 +49,13 @@ public:
         std::string binance_private_key_path,
         std::string trading_mode_text
     );
+
+    static asio::awaitable<void> run_telegram_command_receiver(
+    asio::io_context& io,
+    bool& stop_requested,
+    TradeRuleEngine& trade_rules,
+    NotificationQueue& notifications,
+    std::string telegram_token,
+    std::string allowed_chat_id
+);
 };

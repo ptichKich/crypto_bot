@@ -1,7 +1,48 @@
 #include "TradeRuleEngine.hpp"
 
-void TradeRuleEngine::add_rule(const TradeRule& rule) {
-    rules_.push_back(rule);
+#include <algorithm>
+#include <sstream>
+#include <utility>
+
+std::uint64_t TradeRuleEngine::add_rule(TradeRule rule) {
+    if (rule.id == 0) {
+        rule.id = next_rule_id_++;
+    } else {
+        next_rule_id_ = std::max(next_rule_id_, rule.id + 1);
+    }
+
+    rules_.push_back(std::move(rule));
+    return rules_.back().id;
+}
+
+bool TradeRuleEngine::remove_rule(std::uint64_t id) {
+    const auto it = std::remove_if(
+        rules_.begin(),
+        rules_.end(),
+        [id](const TradeRule& rule) {
+            return rule.id == id;
+        }
+        );
+
+    if (it == rules_.end()) {
+        return false;
+    }
+
+    rules_.erase(it, rules_.end());
+    return true;
+}
+
+bool TradeRuleEngine::remove_all_rules() {
+    if (rules_.empty()) {
+        return false;
+    }
+    rules_.clear();
+    return true;
+}
+
+
+std::vector<TradeRule> TradeRuleEngine::list_rules() const {
+    return rules_;
 }
 
 std::vector<TradeCommand> TradeRuleEngine::evaluate(const TopOfBook& top, const std::string& symbol) {
@@ -53,10 +94,10 @@ double TradeRuleEngine::observed_price_for(const TradeRule& rule, const TopOfBoo
 
 bool TradeRuleEngine::is_triggered(const TradeRule& rule, double observed_price) {
     switch (rule.trigger) {
-        case TradeTrigger::PriceAbove:
-            return observed_price >= rule.trigger_price;
-        case TradeTrigger::PriceBelow:
-            return observed_price <= rule.trigger_price;
+    case TradeTrigger::PriceAbove:
+        return observed_price >= rule.trigger_price;
+    case TradeTrigger::PriceBelow:
+        return observed_price <= rule.trigger_price;
     }
 
     return false;

@@ -26,14 +26,19 @@ enum class TradingMode {
 };
 
 struct TradeRule {
+    std::uint64_t id{};
+
     std::string name;
     std::string symbol;
+
     TradeSide side{};
     TradeTrigger trigger{};
     double trigger_price{};
+
     TradeAmountKind amount_kind{};
     std::string amount;
-    bool enabled{false};
+
+    bool enabled{true};
     bool triggered{false};
     bool one_shot{true};
 };
@@ -58,10 +63,10 @@ struct TradeExecutionResult {
 
 inline std::string to_string(TradeSide side) {
     switch (side) {
-        case TradeSide::Buy:
-            return "BUY";
-        case TradeSide::Sell:
-            return "SELL";
+    case TradeSide::Buy:
+        return "BUY";
+    case TradeSide::Sell:
+        return "SELL";
     }
 
     return "UNKNOWN";
@@ -69,10 +74,10 @@ inline std::string to_string(TradeSide side) {
 
 inline std::string to_string(TradeAmountKind amount_kind) {
     switch (amount_kind) {
-        case TradeAmountKind::BaseQuantity:
-            return "quantity";
-        case TradeAmountKind::QuoteOrderQty:
-            return "quoteOrderQty";
+    case TradeAmountKind::BaseQuantity:
+        return "quantity";
+    case TradeAmountKind::QuoteOrderQty:
+        return "quoteOrderQty";
     }
 
     return "unknown";
@@ -80,12 +85,12 @@ inline std::string to_string(TradeAmountKind amount_kind) {
 
 inline std::string to_string(TradingMode mode) {
     switch (mode) {
-        case TradingMode::DryRun:
-            return "dry-run";
-        case TradingMode::Validate:
-            return "validate";
-        case TradingMode::Live:
-            return "live";
+    case TradingMode::DryRun:
+        return "dry-run";
+    case TradingMode::Validate:
+        return "validate";
+    case TradingMode::Live:
+        return "live";
     }
 
     return "unknown";

@@ -34,6 +34,11 @@ add_executable(crypto_bot
         TradeQueue.hpp
         BinanceSpotRestClient.hpp
         BinanceSpotRestClient.cpp
+        TelegramUpdatesClient.hpp
+        TelegramUpdatesClient.cpp
+        TelegramTradingCommand.hpp
+        TelegramTradingCommandParser.hpp
+        TelegramTradingCommandParser.cpp
 )
 
 target_compile_features(crypto_bot PRIVATE cxx_std_20)
