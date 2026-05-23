@@ -10,6 +10,7 @@
 #include <boost/asio/ssl/context.hpp>
 
 #include "TradingTypes.hpp"
+#include "AccountBalance.hpp"
 
 class BinanceSpotRestClient {
 public:
@@ -21,6 +22,7 @@ public:
     );
 
     boost::asio::awaitable<TradeExecutionResult> place_market_order(const TradeCommand& command);
+    boost::asio::awaitable<AccountBalance> fetch_account_balance();
 
 private:
     boost::asio::awaitable<std::int64_t> fetch_server_time_ms();
@@ -30,6 +32,7 @@ private:
     );
 
     std::string sign_payload_ed25519(std::string_view payload) const;
+    boost::asio::awaitable<std::string> send_signed_get_request(const std::string& target);
 
 private:
     boost::asio::io_context& io_;

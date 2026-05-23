@@ -125,6 +125,14 @@ asio::awaitable<void> shutdown_tls_stream(beast::ssl_stream<tcp::socket>& stream
     }
 }
 
+bool is_zero_decimal_string(const std::string& value) {
+    try {
+        return std::abs(std::stold(value)) < 1e-18L;
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace
 
 BinanceSpotRestClient::BinanceSpotRestClient(
@@ -259,6 +267,115 @@ asio::awaitable<TradeExecutionResult> BinanceSpotRestClient::send_signed_market_
 
     co_await shutdown_tls_stream(stream);
     co_return result;
+}
+
+asio::awaitable<AccountBalance> BinanceSpotRestClient::fetch_account_balance() {
+    const auto timestamp = co_await fetch_server_time_ms();
+
+    std::string query =
+        "recvWindow=5000"
+        "&timestamp=" + std::to_string(timestamp);
+
+    const std::string signature = sign_payload_ed25519(query);
+
+    const std::string target =
+        "/api/v3/account?" +
+        query +
+        "&signature=" +
+        url_encode(signature);
+
+    auto response_body = co_await send_signed_get_request(target);
+
+    const auto j = nlohmann::json::parse(response_body);
+
+    AccountBalance account;
+
+    for (const auto& item : j.at("balances")) {
+        const auto asset = item.at("asset").get<std::string>();
+        const auto free = item.at("free").get<std::string>();
+        const auto locked = item.at("locked").get<std::string>();
+
+        if (is_zero_decimal_string(free) && is_zero_decimal_string(locked)) {
+            continue;
+        }
+
+
+        account.balances.push_back(AssetBalance{
+            .asset = asset,
+            .free = free,
+            .locked = locked
+        });
+    }
+
+    co_return account;
+}
+
+asio::awaitable<std::string> BinanceSpotRestClient::send_signed_get_request(const std::string& target) {
+    tcp::resolver resolver{io_};
+    beast::ssl_stream<tcp::socket> stream{io_, tls_ctx_};
+
+    const auto results =
+        co_await resolver.async_resolve(kHost, "443", asio::use_awaitable);
+
+    co_await asio::async_connect(
+        stream.next_layer(),
+        results.begin(),
+        results.end(),
+        asio::use_awaitable
+    );
+
+    if (!SSL_set_tlsext_host_name(stream.native_handle(), kHost.data())) {
+        throw beast::system_error(
+            beast::error_code(
+                static_cast<int>(::ERR_get_error()),
+                asio::error::get_ssl_category()
+            ),
+            "Failed to set Binance REST SNI hostname"
+        );
+    }
+
+    co_await stream.async_handshake(
+        ssl::stream_base::client,
+        asio::use_awaitable
+    );
+
+    http::request<http::empty_body> req{
+        http::verb::get,
+        target,
+        11
+    };
+
+    req.set(http::field::host, kHost.data());
+    req.set(http::field::user_agent, BOOST_BEAST_VERSION_STRING);
+    req.set("X-MBX-APIKEY", api_key_);
+
+    co_await http::async_write(stream, req, asio::use_awaitable);
+
+    beast::flat_buffer buffer;
+    http::response<http::string_body> res;
+
+    co_await http::async_read(
+        stream,
+        buffer,
+        res,
+        asio::use_awaitable
+    );
+
+    beast::error_code ec;
+    co_await stream.async_shutdown(
+        asio::redirect_error(asio::use_awaitable, ec)
+    );
+
+    if (res.result() != http::status::ok) {
+        throw std::runtime_error(
+            "Binance GET failed: HTTP " +
+            std::to_string(res.result_int()) +
+            " body=" +
+            res.body()
+        );
+    }
+
+    co_return res.body();
 }
 
 std::string BinanceSpotRestClient::sign_payload_ed25519(std::string_view payload) const {

@@ -8,7 +8,6 @@
 #include <vector>
 
 namespace {
-
 std::vector<std::string> split_words(std::string_view text) {
     std::istringstream input{std::string{text}};
     std::vector<std::string> words;
@@ -28,7 +27,7 @@ std::string lowercase(std::string value) {
         [](unsigned char ch) {
             return static_cast<char>(std::tolower(ch));
         }
-    );
+        );
 
     return value;
 }
@@ -74,7 +73,6 @@ bool parse_positive_u64(std::string_view text, std::uint64_t& out) {
         return false;
     }
 }
-
 } // namespace
 
 TelegramTradingCommand
@@ -96,6 +94,14 @@ TelegramTradingCommandParser::parse(std::string_view text) {
 
     if (command == "/rules") {
         return {.type = TelegramTradingCommandType::Rules};
+    }
+
+    if (command == "/status") {
+        return {.type = TelegramTradingCommandType::Status};
+    }
+
+    if (command == "/balance") {
+        return {.type =  TelegramTradingCommandType::Balance};
     }
 
     if (command == "/cancel_rule") {
@@ -137,9 +143,9 @@ TelegramTradingCommandParser::parse(std::string_view text) {
             return {
                 .type = TelegramTradingCommandType::Invalid,
                 .error =
-                    command == "/buy_below"
-                        ? "usage: /buy_below <symbol> <price> <usdt_amount>"
-                        : "usage: /sell_above <symbol> <price> <base_quantity>"
+                command == "/buy_below"
+                    ? "usage: /buy_below <symbol> <price> <usdt_amount>"
+                    : "usage: /sell_above <symbol> <price> <base_quantity>"
             };
         }
 
@@ -161,9 +167,9 @@ TelegramTradingCommandParser::parse(std::string_view text) {
 
         return {
             .type =
-                command == "/buy_below"
-                    ? TelegramTradingCommandType::BuyBelow
-                    : TelegramTradingCommandType::SellAbove,
+            command == "/buy_below"
+                ? TelegramTradingCommandType::BuyBelow
+                : TelegramTradingCommandType::SellAbove,
             .symbol = lowercase(words[1]),
             .trigger_price = trigger_price,
             .amount = words[3]

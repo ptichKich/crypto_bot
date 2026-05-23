@@ -9,6 +9,8 @@ enum class TelegramTradingCommandType {
     Rules,
     CancelRule,
     CancelAllRules,
+    Status,
+    Balance,
     Help,
     Invalid
 };

@@ -39,6 +39,8 @@ add_executable(crypto_bot
         TelegramTradingCommand.hpp
         TelegramTradingCommandParser.hpp
         TelegramTradingCommandParser.cpp
+        BotState.hpp
+        AccountBalance.hpp
 )
 
 target_compile_features(crypto_bot PRIVATE cxx_std_20)
